@@ -149,6 +149,7 @@ app.get('/absences', async (req, res) => {
     return res.status(403).send('Webinterface is disabled.');
   }
   const absenceList = await getAbsentLessons();
+  if (absenceList === null) return res.status(503).send('Absence data is temporarily unavailable.');
   res.render('absences', { absences: absenceList });
 });
 

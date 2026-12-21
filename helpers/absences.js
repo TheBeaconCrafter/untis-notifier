@@ -19,17 +19,21 @@ const untis = new WebUntis(
   config.untis.url
 );
 
+// null means the upstream snapshot is unavailable; [] is a valid empty snapshot.
 async function getAbsentLessons() {
+  let loggedIn = false;
   try {
     await untis.login();
+    loggedIn = true;
 
     const rangeStart = new Date(config.rangeStart);
     const rangeEnd = new Date();
 
     const absentLessons = await untis.getAbsentLesson(rangeStart, rangeEnd);
 
-    if (config.enableDebug) {
-      console.log('Raw absent lessons data:', absentLessons);
+    if (!Array.isArray(absentLessons?.absences)) {
+      console.warn('[UNTIS] Invalid absence response.');
+      return null;
     }
 
     const formattedAbsentLessons = absentLessons.absences.map(absent => {
@@ -58,11 +62,16 @@ async function getAbsentLessons() {
       };
     });
 
-    await untis.logout();
     return formattedAbsentLessons;
-  } catch (error) {
-    console.error('Error fetching absent lessons:', error);
-    return [];
+  } catch {
+    console.warn('[UNTIS] Absence fetch failed.');
+    return null;
+  } finally {
+    if (loggedIn) {
+      try { await untis.logout(); } catch {
+        console.warn('[UNTIS] Absence session cleanup failed.');
+      }
+    }
   }
 }
 
@@ -74,8 +83,9 @@ async function checkForAbsences() {
   try {
     const absentLessons = await getAbsentLessons();
 
-    if (config.enableDebug) {
-      console.log('Absent lessons:', absentLessons);
+    if (absentLessons === null) {
+      console.warn('[UNTIS] Keeping last known absence snapshot; no changes sent.');
+      return [];
     }
 
     // Load previous absence data from database
@@ -146,8 +156,8 @@ async function checkForAbsences() {
     db.saveAbsences(absentLessons);
 
     return batchedChanges;
-  } catch (error) {
-    console.error('Error checking for absences:', error);
+  } catch {
+    console.warn('[UNTIS] Absence scan failed.');
     return [];
   }
 }

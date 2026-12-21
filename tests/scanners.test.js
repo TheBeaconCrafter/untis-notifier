@@ -115,6 +115,7 @@ vi.mock('../helpers/ical.js', () => ({
   },
 }));
 
+import { WebUntis } from 'webuntis';
 import absences from '../helpers/absences.js';
 import examsModule from '../helpers/exams.js';
 import homework from '../helpers/homework.js';
@@ -201,6 +202,32 @@ describe('Scanner Modules', () => {
       // Should detect that Jane's absence was removed
       const removedChanges = changes.filter(c => c._embed.title === '✅ Absence Removed');
       expect(removedChanges.length).toBeGreaterThan(0);
+    });
+
+    it('keeps the last good snapshot on a failed read and stays quiet on recovery', async () => {
+      const untis = new WebUntis();
+      const [known] = await absences.getAbsentLessons();
+      db.getAbsences.mockReturnValue([{
+        student_name: known.studentName, date: known.date,
+        start_time: known.startTime, end_time: known.endTime,
+        is_excused: known.isExcused,
+      }]);
+      untis.getAbsentLesson.mockRejectedValueOnce(new Error('synthetic transport failure'));
+      expect(await absences.checkForAbsences()).toEqual([]);
+      expect(db.saveAbsences).not.toHaveBeenCalled();
+      expect(await absences.checkForAbsences()).toEqual([]);
+      expect(db.saveAbsences).toHaveBeenCalledExactlyOnceWith([known]);
+    });
+
+    it('distinguishes a malformed response from a valid empty snapshot', async () => {
+      const untis = new WebUntis();
+      untis.getAbsentLesson.mockResolvedValueOnce({});
+      expect(await absences.checkForAbsences()).toEqual([]);
+      expect(db.saveAbsences).not.toHaveBeenCalled();
+
+      untis.getAbsentLesson.mockResolvedValueOnce({ absences: [] });
+      expect(await absences.checkForAbsences()).not.toHaveLength(0);
+      expect(db.saveAbsences).toHaveBeenCalledWith([]);
     });
 
     it('should save absences to database after check', async () => {
